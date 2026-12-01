@@ -9,7 +9,9 @@ Usage:
     python check_session.py
 """
 
+import json
 import subprocess
+from datetime import datetime
 from pathlib import Path
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 
@@ -28,7 +30,20 @@ def notify(title: str, body: str) -> None:
         print(f"{title}: {body}")
 
 
+def session_expiry() -> str:
+    """Describe when the SPC_SC_SESSION cookie in STATE_FILE expires."""
+    try:
+        cookies = json.loads(STATE_FILE.read_text())["cookies"]
+        expires = next(c["expires"] for c in cookies if c["name"] == "SPC_SC_SESSION")
+    except (OSError, ValueError, KeyError, StopIteration):
+        return "expiry unknown"
+    if expires <= 0:
+        return "browser-session cookie, no fixed expiry"
+    return "SPC_SC_SESSION expires " + datetime.fromtimestamp(expires).strftime("%Y-%m-%d %H:%M")
+
+
 def main() -> None:
+    """Check the saved session; notify if missing/expired, else print Session OK."""
     if not STATE_FILE.exists():
         notify("Shopee session missing", "storage_state.json not found -- run auto_login.py headed.")
         return
@@ -53,6 +68,8 @@ def main() -> None:
             "Shopee session expired",
             "Run: cd ~/projects/shopee && source .venv/bin/activate && python auto_login.py",
         )
+    else:
+        print(f"Session OK ({session_expiry()})")
 
 
 if __name__ == "__main__":
