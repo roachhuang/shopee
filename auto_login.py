@@ -32,6 +32,7 @@ PRODUCT_LIST_URL = "https://seller.shopee.tw/portal/product/list/live/all"
 
 BOOST_TEXT = "點我置頂推廣"
 COUNTDOWN_RE = re.compile(r"^\d{2}:\d{2}:\d{2}$")
+PRODUCT_ID_RE = re.compile(r"商品 ID[:：]\s*(\d+)")
 
 
 def load_env(path: Path) -> dict[str, str]:
@@ -110,20 +111,58 @@ def close_stray_menu(page):
         pass
 
 
-def boost_row(page, more_button) -> str:
+def dismiss_tours(page):
+    """Click 跳過 (Skip) on any feature-tour popup covering the product list.
+
+    Shopee periodically overlays a new-feature walkthrough (e.g. the
+    #aiOptimizerTour "AI 商品優化功能已上線" popup) whose mask intercepts every
+    click, which made each row's 更多 click time out and count as an error.
     """
-    Open one product row's 更多 menu and boost it if 點我置頂推廣 is
+    skip = page.locator("[id$='Tour']").get_by_role("button", name=re.compile(r"^(跳過|Skip)$"))
+    for _ in range(3):
+        if skip.count() == 0 or not skip.first.is_visible():
+            return
+        try:
+            skip.first.click(timeout=3000)
+            page.wait_for_timeout(500)
+        except PWTimeout:
+            return
+
+
+def product_ids(page) -> list[str]:
+    """Return the product IDs listed on the current page, in row order."""
+    labels = page.get_by_text(PRODUCT_ID_RE)
+    return [PRODUCT_ID_RE.search(labels.nth(i).inner_text()).group(1)
+            for i in range(labels.count())]
+
+
+def more_button_for(page, product_id: str):
+    """Return the 更多 button for a product, looked up by ID at call time.
+
+    Boosting a product can reorder the list, so a fixed nth() index may
+    point at a different product by the time it's used. The buttons live in
+    a separate pinned right-hand table whose rows line up one-to-one with
+    the main table, so the product's current index selects its button.
+    """
+    index = product_ids(page).index(product_id)
+    return page.get_by_role("button", name="更多", exact=True).nth(index)
+
+
+def boost_row(page, product_id: str) -> str:
+    """
+    Open one product's 更多 menu and boost it if 點我置頂推廣 is
     available. Returns "boosted", "failed" (click didn't take effect),
     "locked" (a countdown is showing in its place), or "no_option" (the
     item isn't offered at all -- either the product is ineligible, e.g.
     out-of-stock, or it's already mid-cooldown itself and Shopee just
     drops the entry from the menu instead of showing a countdown).
+
+    The button is re-resolved by product ID before every click, and the
+    menu is whichever .more-dropdown-menu is visible: every row has one in
+    the DOM (hidden when closed), so position alone can't identify it.
     """
-    more_button.click()
-    # Closed dropdowns stay in the DOM (hidden, not removed), so after a
-    # few rows there are several .more-dropdown-menu elements -- always
-    # target the most recently opened one.
-    menu = page.locator(".more-dropdown-menu").last
+    more_button_for(page, product_id).click()
+    menu = page.locator(".more-dropdown-menu:visible").first
     try:
         menu.wait_for(state="visible", timeout=5000)
     except PWTimeout:
@@ -145,17 +184,18 @@ def boost_row(page, more_button) -> str:
         # the item switched to a countdown instead of still offering the
         # boost action.
         page.wait_for_timeout(500)
-        more_button.click()
+        close_stray_menu(page)
+        more_button_for(page, product_id).click()
         try:
             menu.wait_for(state="visible", timeout=3000)
             succeeded = menu.get_by_text(COUNTDOWN_RE).count() > 0
         except PWTimeout:
             succeeded = True  # menu didn't reopen (already closed) -- assume it applied
-        more_button.click()
+        close_stray_menu(page)
         return "boosted" if succeeded else "failed"
 
     has_countdown = menu.get_by_text(COUNTDOWN_RE).count() > 0
-    more_button.click()  # toggle the menu closed again; nothing was selected
+    close_stray_menu(page)  # nothing was selected
     return "locked" if has_countdown else "no_option"
 
 
@@ -183,12 +223,10 @@ def boost_all(page) -> tuple[int, int, int, int]:
     boosted = locked = no_option = errors = 0
 
     while True:
-        more_buttons = page.get_by_role("button", name="更多", exact=True)
-        count = more_buttons.count()
-
-        for i in range(count):
+        dismiss_tours(page)
+        for product_id in product_ids(page):
             try:
-                result = boost_row(page, more_buttons.nth(i))
+                result = boost_row(page, product_id)
                 if result == "boosted":
                     boosted += 1
                 elif result == "locked":
@@ -197,9 +235,11 @@ def boost_all(page) -> tuple[int, int, int, int]:
                     no_option += 1
                 else:  # "failed"
                     errors += 1
+                    print(f"Product {product_id}: boost click didn't take effect.")
                 page.wait_for_timeout(500)  # brief pause between rows
-            except Exception:
+            except Exception as exc:
                 errors += 1
+                print(f"Product {product_id}: {type(exc).__name__}: {str(exc).splitlines()[0]}")
                 close_stray_menu(page)
 
         if not go_to_next_page(page):
