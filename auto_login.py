@@ -36,6 +36,12 @@ PRODUCT_ID_RE = re.compile(r"商品 ID[:：]\s*(\d+)")
 
 
 def load_env(path: Path) -> dict[str, str]:
+    """Parse KEY=value lines from a .env file into a dict.
+
+    Blank lines, lines starting with "#", and lines without "=" are skipped.
+    Surrounding whitespace and single or double quotes are stripped from
+    each value.
+    """
     values = {}
     for line in path.read_text().splitlines():
         line = line.strip()
@@ -49,13 +55,23 @@ def load_env(path: Path) -> dict[str, str]:
 
 
 def is_logged_in(page) -> bool:
-    # Careful: a successful login redirects to a URL containing
-    # "is_from_login=true", so a naive "login" substring check false-
-    # positives right after a real login succeeds. Check the host instead.
+    """Return True unless the page is on the accounts.shopee.tw login host.
+
+    A successful login redirects to a URL containing "is_from_login=true",
+    so a plain "login" substring check would report a real login as failed.
+    Checking the host avoids that.
+    """
     return "accounts.shopee.tw" not in page.url.lower()
 
 
 def do_login(page, email: str, password: str) -> bool:
+    """Fill and submit the seller login form, then wait for a human to finish.
+
+    Dismisses the language picker if shown, submits the credentials, and,
+    when a terminal is attached, waits for Enter while the user clears any
+    CAPTCHA / OTP / 2FA step. Returns True once the page has left the login
+    host, False when running unattended or still on the login page.
+    """
     page.goto(PRODUCT_LIST_URL)
     page.wait_for_load_state("networkidle")
 
@@ -220,6 +236,12 @@ def go_to_next_page(page) -> bool:
 
 
 def boost_all(page) -> tuple[int, int, int, int]:
+    """Try to boost every product on every page of the product list.
+
+    Returns counts of (boosted, locked, no_option, errors). An error, either
+    a boost that didn't take effect or an exception, prints the product ID
+    and reason, and the run carries on with the next product.
+    """
     boosted = locked = no_option = errors = 0
 
     while True:
@@ -249,6 +271,10 @@ def boost_all(page) -> tuple[int, int, int, int]:
 
 
 def main():
+    """Boost with the saved session if valid, else log in headed and boost.
+
+    Exits with status 1 if .env lacks credentials or the login fails.
+    """
     env = load_env(ENV_FILE)
     email = env.get("email")
     password = env.get("password")
