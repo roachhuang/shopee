@@ -20,10 +20,12 @@ PRODUCT_LIST_URL = "https://seller.shopee.tw/portal/product/list/live/all"
 
 
 def is_logged_in(page) -> bool:
+    """Return True unless the page is on the accounts.shopee.tw login host."""
     return "accounts.shopee.tw" not in page.url.lower()
 
 
 def notify(title: str, body: str) -> None:
+    """Show a desktop notification, or print it if notify-send isn't installed."""
     try:
         subprocess.run(["notify-send", title, body], check=False)
     except FileNotFoundError:
