@@ -1,8 +1,9 @@
 """
 Headless check of whether storage_state.json still holds a valid Shopee
 seller session. Sends a desktop notification (notify-send) only when the
-session has expired, so you know to run `python auto_login.py` headed
-before the next scheduled boost run fails.
+session has expired, so you know to log in to seller.shopee.tw in desktop
+Chrome and run `refresh_session.py` before the next scheduled boost run
+fails.
 
 Usage:
     source .venv/bin/activate
@@ -47,7 +48,7 @@ def session_expiry() -> str:
 def main() -> None:
     """Check the saved session; notify if missing/expired, else print Session OK."""
     if not STATE_FILE.exists():
-        notify("Shopee session missing", "storage_state.json not found -- run auto_login.py headed.")
+        notify("Shopee session missing", "storage_state.json not found -- log in to seller.shopee.tw in Chrome, then run refresh_session.py.")
         return
 
     with sync_playwright() as p:
@@ -68,7 +69,8 @@ def main() -> None:
     if not session_ok:
         notify(
             "Shopee session expired",
-            "Run: cd ~/projects/shopee && source .venv/bin/activate && python auto_login.py",
+            "Log in to seller.shopee.tw in Chrome, then run: "
+            "cd ~/projects/shopee && uv run python refresh_session.py",
         )
     else:
         print(f"Session OK ({session_expiry()})")

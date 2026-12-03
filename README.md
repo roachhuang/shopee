@@ -2,7 +2,7 @@
 
 Playwright script that logs into `seller.shopee.tw` and boosts (置頂推廣)
 every eligible product listing on a recurring schedule (`shopee-boost.timer`,
-every 4h5m). See `CLAUDE.md` for architecture details.
+every 4h5m). Design notes live in the docstrings of `auto_login.py`.
 
 ## Known issue: scheduled runs fail every ~7 days
 
@@ -39,26 +39,36 @@ to evade Shopee's own anti-bot protection, which is out of scope here.
 (`notify-send`) only when it's expired, telling you to refresh it. No
 notification means the session is still good.
 
-When notified, refresh the session manually:
+When notified, log in to `seller.shopee.tw` in your normal desktop Chrome,
+then copy that login into `storage_state.json`:
 
 ```
-source .venv/bin/activate
-python auto_login.py
+uv run python refresh_session.py
 ```
 
-Clear the CAPTCHA/OTP by hand when prompted (headed browser opens). Once
-done, `storage_state.json` is refreshed and scheduled boost runs resume
-normally for another ~7 days.
+It reads the Shopee cookies from Chrome's `Default` profile (pass
+`--profile "Profile 1"` for another one), tests them headlessly against the
+product list, and only then replaces `storage_state.json`, keeping the old
+one as `storage_state.json.bak`. Scheduled boost runs then resume normally
+until the Chrome login expires.
+
+Logging in through `auto_login.py`'s headed browser doesn't work at the
+moment: Shopee answers "invalid account or password" there even with the
+correct password, and also in a fresh Chrome profile with the password
+typed by hand, while the same login works in an Incognito window of your
+normal Chrome.
 
 ### Files involved
 
 - `check_session.py` — the daily headless validity check
+- `refresh_session.py` — copies the Shopee login from desktop Chrome
 - `systemd/shopee-session-check.service` / `.timer` — runs it daily
 - `systemd/shopee-boost.service` / `.timer` — the boost job (every 4h5m)
 
 ## Setup on a new machine
 
-`.env` and `storage_state.json` are gitignored, so they have to be recreated:
+`.env` and `storage_state.json` are gitignored, so they have to be recreated.
+`refresh_session.py` needs Google Chrome and a GNOME-keyring login (Linux):
 
 ```
 curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -67,7 +77,8 @@ cd ~/projects/shopee
 uv sync
 uv run playwright install --with-deps chromium
 printf 'email=...\npassword=...\n' > .env   # fill in real credentials
-uv run python auto_login.py                 # headed: clear CAPTCHA/OTP by hand
+# log in to seller.shopee.tw in desktop Chrome first, then:
+uv run python refresh_session.py            # copy that login into storage_state.json
 systemd/install.sh                          # install + start both timers
 ```
 
