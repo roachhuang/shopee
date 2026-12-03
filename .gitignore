@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 .playwright-mcp/
 .venv/
+storage_state.json.bak
